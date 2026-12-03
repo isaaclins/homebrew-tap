@@ -38,12 +38,14 @@ pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 
 # Pull the two heredocs out of the cask, in order: early_script, then script.
+# Ruby reads them, as Homebrew does, so backslash escapes in the cask reach the
+# scripts the way they really run. #{appdir} stays as text for the rewrite below.
 extract() {
-  awk -v want="$1" '
-    /<<~SH,$/ { n++; inside = (n == want); next }
-    inside && /^ *SH$/ { inside = 0; next }
-    inside { print }
-  ' "$CASK" | sed -E 's/^ {16}//'
+  ruby -e '
+    blocks = File.read(ARGV[0]).scan(/<<~SH,\n(.*?)^ *SH$/m)
+    appdir = "\#{appdir}"
+    print eval("<<~SH\n" + blocks[ARGV[1].to_i - 1][0] + "SH\n", binding)
+  ' "$CASK" "$1"
 }
 
 GUARD_SRC="$TMP/guard.sh"
@@ -238,6 +240,17 @@ line=$(grep "could not remove its network filter:" "$SYS/out" || true)
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the reason comes with what to do" || fail "the reason comes with what to do"
 grep -q "systemextensionsctl\|replacing\|esac\|report=" "$SYS/out" && fail "the reason line prints script text" || pass "the reason line prints no script text"
 [[ ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed after it was read" || fail "the reason file is removed after it was read"
+
+# A literal backslash sequence in the reason stays text: it must not turn
+# into a line break or an escape character when it is printed.
+setup app-reason-backslash
+touch "$SYS/sysext-present" "$SYS/app-new"
+printf '%s\n' 'first\nsecond \033[31mred \c tail' > "$SYS/app-reason"
+expect_status 1 "uninstall refuses when the reason holds backslashes" run_as_brew uninstall "$SYS/guard.sh"
+line=$(grep "could not remove its network filter:" "$SYS/out" || true)
+[[ "$line" == 'FreeSnitch could not remove its network filter: first\nsecond \033[31mred \c tail' ]] \
+  && pass "backslashes in the reason are printed as they are, in one line" || { fail "backslashes in the reason are printed as they are, in one line"; cat -v "$SYS/out"; }
+grep -q "^second" "$SYS/out" && fail "the reason was split into two lines" || pass "the reason is not split"
 
 setup app-too-old
 touch "$SYS/sysext-present"

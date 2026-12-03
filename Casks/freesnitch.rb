@@ -122,6 +122,9 @@ cask "freesnitch" do
                   # so FreeSnitch writes macOS's reason for a failed removal
                   # into this file (builds before this leave it empty).
                   report=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/freesnitch-removal.XXXXXX" 2>/dev/null) || report=
+                  # Also gone when the uninstall is interrupted while it waits.
+                  trap '[ -n "$report" ] && /bin/rm -f "$report"' EXIT
+                  trap 'exit 130' INT TERM HUP
                   if [ -n "$report" ]; then
                     /usr/bin/open -n -W "$app" --args --remove-network-extension --removal-report "$report"
                     # One line, no control characters, whatever the file holds.
@@ -133,7 +136,9 @@ cask "freesnitch" do
                   fi
                   check
                   if [ -n "$reason" ]; then
-                    echo "FreeSnitch could not remove its network filter: $reason" >&2
+                    # printf, not echo: sh's echo would turn a backslash sequence
+                    # in the reason back into a line break or an escape.
+                    printf '%s\\n' "FreeSnitch could not remove its network filter: $reason" >&2
                   fi
                 fi
                 echo "FreeSnitch's network filter is still on. Open FreeSnitch, choose Settings > Uninstall, then run this again." >&2
