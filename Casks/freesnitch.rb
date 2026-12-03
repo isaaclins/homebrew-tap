@@ -124,7 +124,9 @@ cask "freesnitch" do
                   report=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/freesnitch-removal.XXXXXX" 2>/dev/null) || report=
                   # Also gone when the uninstall is interrupted while it waits.
                   trap '[ -n "$report" ] && /bin/rm -f "$report"' EXIT
-                  trap 'exit 130' INT TERM HUP
+                  trap 'exit 129' HUP
+                  trap 'exit 130' INT
+                  trap 'exit 143' TERM
                   if [ -n "$report" ]; then
                     /usr/bin/open -n -W "$app" --args --remove-network-extension --removal-report "$report"
                     # One line, no control characters, whatever the file holds.

@@ -112,6 +112,8 @@ while [ "\$#" -gt 0 ]; do
   shift
 done
 if [ -f "$SYS/app-reason" ] && [ -n "\$report" ]; then cat "$SYS/app-reason" > "\$report"; fi
+# The uninstall is interrupted while it waits for FreeSnitch.
+if [ -f "$SYS/interrupted" ]; then kill -"\$(cat "$SYS/interrupted")" "\$PPID"; exit 0; fi
 exit 0
 EOF
   cat > "$SYS/bin/launchctl" <<EOF
@@ -240,6 +242,16 @@ line=$(grep "could not remove its network filter:" "$SYS/out" || true)
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the reason comes with what to do" || fail "the reason comes with what to do"
 grep -q "systemextensionsctl\|replacing\|esac\|report=" "$SYS/out" && fail "the reason line prints script text" || pass "the reason line prints no script text"
 [[ ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed after it was read" || fail "the reason file is removed after it was read"
+
+# Interrupted while it waits for FreeSnitch: the reason file does not stay behind.
+for signal in INT TERM HUP; do
+  setup "interrupted-$signal"
+  touch "$SYS/sysext-present" "$SYS/app-new"
+  echo "$signal" > "$SYS/interrupted"
+  expect_status 1 "an uninstall interrupted with $signal stops" run_as_brew uninstall "$SYS/guard.sh"
+  [[ -s "$SYS/report-path" && ! -e "$(cat "$SYS/report-path")" ]] \
+    && pass "the reason file is removed after $signal" || fail "the reason file is removed after $signal"
+done
 
 # A literal backslash sequence in the reason stays text: it must not turn
 # into a line break or an escape character when it is printed.
