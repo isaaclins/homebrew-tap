@@ -10,7 +10,8 @@
 #   - `brew uninstall` quits a running FreeSnitch, then asks FreeSnitch to
 #     remove a still active network extension and goes on once it is gone; it refuses with one short line
 #     when that did not work, when the app is too old to be asked, and when the
-#     listing itself fails; an extension macOS already stopped ("terminated
+#     listing itself fails, and prints the reason FreeSnitch got from macOS
+#     in one line when it wrote one (#396); an extension macOS already stopped ("terminated
 #     waiting to uninstall on reboot") does not hold it up,
 #   - `brew uninstall` stops the helper, empties the anchor file without
 #     deleting it, flushes the anchor and removes Insights,
@@ -101,6 +102,14 @@ echo "open \$*" >> "$SYS/calls"
 # The removal only counts when no other FreeSnitch was still running.
 [ -f "$SYS/app-running" ] && { echo "open while running" >> "$SYS/calls"; exit 0; }
 if [ -f "$SYS/app-removes" ]; then rm -f "$SYS/sysext-present"; touch "$SYS/sysext-stopped"; fi
+# A FreeSnitch that could not remove it writes macOS's reason into the file
+# after --removal-report, as the app does (#396).
+report=
+while [ "\$#" -gt 0 ]; do
+  [ "\$1" = --removal-report ] && { report="\$2"; echo "\$2" > "$SYS/report-path"; }
+  shift
+done
+if [ -f "$SYS/app-reason" ] && [ -n "\$report" ]; then cat "$SYS/app-reason" > "\$report"; fi
 exit 0
 EOF
   cat > "$SYS/bin/launchctl" <<EOF
@@ -215,6 +224,20 @@ touch "$SYS/sysext-present" "$SYS/app-new"
 expect_status 1 "uninstall refuses when FreeSnitch could not remove the extension" run_as_brew uninstall "$SYS/guard.sh"
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the refusal says what to do" || fail "the refusal says what to do"
 grep -q "systemextensionsctl\|replacing\|esac" "$SYS/out" && fail "the refusal prints script text" || pass "the refusal prints no script text"
+grep -q "could not remove its network filter:" "$SYS/out" && fail "an empty reason is printed" || pass "no reason line when FreeSnitch gave none"
+[[ -s "$SYS/report-path" && ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed" || fail "the reason file is removed"
+
+# The reason FreeSnitch got from macOS reaches the terminal in one line (#396).
+setup app-reason
+touch "$SYS/sysext-present" "$SYS/app-new"
+printf 'The operation couldn\xe2\x80\x99t be completed. (OSSystemExtensionErrorDomain error 4.)\n\033[31mx\n' > "$SYS/app-reason"
+expect_status 1 "uninstall refuses when FreeSnitch reports why it could not" run_as_brew uninstall "$SYS/guard.sh"
+line=$(grep "could not remove its network filter:" "$SYS/out" || true)
+[[ "$line" == "FreeSnitch could not remove its network filter: The operation couldn’t be completed. (OSSystemExtensionErrorDomain error 4.)[31mx" ]] \
+  && pass "macOS's reason is printed in one line without control characters" || { fail "macOS's reason is printed in one line without control characters"; cat "$SYS/out"; }
+grep -q "Settings > Uninstall" "$SYS/out" && pass "the reason comes with what to do" || fail "the reason comes with what to do"
+grep -q "systemextensionsctl\|replacing\|esac\|report=" "$SYS/out" && fail "the reason line prints script text" || pass "the reason line prints no script text"
+[[ ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed after it was read" || fail "the reason file is removed after it was read"
 
 setup app-too-old
 touch "$SYS/sysext-present"

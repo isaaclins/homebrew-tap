@@ -118,8 +118,23 @@ cask "freesnitch" do
                     waited=$((waited + 1))
                   done
                   echo "Removing FreeSnitch's network filter. macOS may ask you to allow it."
-                  /usr/bin/open -n -W "$app" --args --remove-network-extension
+                  # `open -W` drops FreeSnitch's exit status and error output,
+                  # so FreeSnitch writes macOS's reason for a failed removal
+                  # into this file (builds before this leave it empty).
+                  report=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/freesnitch-removal.XXXXXX" 2>/dev/null) || report=
+                  if [ -n "$report" ]; then
+                    /usr/bin/open -n -W "$app" --args --remove-network-extension --removal-report "$report"
+                    # One line, no control characters, whatever the file holds.
+                    reason=$(/usr/bin/head -c 1200 "$report" 2>/dev/null | /usr/bin/tr -d '[:cntrl:]')
+                    /bin/rm -f "$report"
+                  else
+                    /usr/bin/open -n -W "$app" --args --remove-network-extension
+                    reason=
+                  fi
                   check
+                  if [ -n "$reason" ]; then
+                    echo "FreeSnitch could not remove its network filter: $reason" >&2
+                  fi
                 fi
                 echo "FreeSnitch's network filter is still on. Open FreeSnitch, choose Settings > Uninstall, then run this again." >&2
                 exit 1
