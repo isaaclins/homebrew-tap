@@ -14,6 +14,10 @@
 #     waiting to uninstall on reboot") does not hold it up,
 #   - `brew uninstall` stops the helper, empties the anchor file without
 #     deleting it, flushes the anchor and removes Insights,
+#   - `brew uninstall` removes /usr/local/bin/freesnitch only when it links
+#     into FreeSnitch (the link Settings > Command Line makes), and leaves any
+#     other link or file there alone; upgrades keep it,
+#   - the cask links the freesnitch command into Homebrew's bin,
 #   - it refuses while the helper still runs from the bundle, when the anchor
 #     is a symlink, and when pfctl fails,
 #   - a run whose brew command cannot be found refuses and touches nothing,
@@ -55,7 +59,7 @@ extract 2 > "$TEARDOWN_SRC"
 setup() {
   SYS="$TMP/case-$1"
   rm -rf "$SYS"
-  mkdir -p "$SYS/bin" "$SYS/etc/pf.anchors" "$SYS/support/Insights"
+  mkdir -p "$SYS/bin" "$SYS/etc/pf.anchors" "$SYS/support/Insights" "$SYS/usr/local/bin"
   : > "$SYS/calls"
   echo "pass out quick on en0 all" > "$SYS/etc/pf.anchors/puresnitch"
   touch "$SYS/support/Insights/day.json"
@@ -131,10 +135,12 @@ EOF
       -e "s#/sbin/pfctl#$SYS/bin/pfctl#g" \
       -e "s#/etc/pf.anchors/puresnitch#$SYS/etc/pf.anchors/puresnitch#g" \
       -e "s#/Library/Application Support/FreeSnitch/Insights#$SYS/support/Insights#g" \
+      -e "s#/usr/local/bin/freesnitch#$SYS/usr/local/bin/freesnitch#g" \
       "$TEARDOWN_SRC" > "$SYS/teardown.sh"
   # The fakes must be the only thing the scripts can reach.
-  if grep -Eq '(^|[^A-Za-z/])/(etc/pf|sbin/pfctl|bin/launchctl|usr/bin/systemextensionsctl|usr/bin/open|usr/bin/pkill|usr/bin/pgrep|bin/sleep|usr/libexec|Library/Application|Applications/FreeSnitch)' \
-       <(sed -e "s#$SYS#FAKE#g" "$SYS/teardown.sh" "$SYS/guard.sh" | grep -v '^ *#' | grep -v 'echo "'); then
+  if grep -Eq '(^|[^A-Za-z/])/(etc/pf|sbin/pfctl|bin/launchctl|usr/bin/systemextensionsctl|usr/bin/open|usr/bin/pkill|usr/bin/pgrep|bin/sleep|usr/libexec|Library/Application|Applications/FreeSnitch|usr/local/bin)' \
+       <(sed -e "s#$SYS#FAKE#g" "$SYS/teardown.sh" "$SYS/guard.sh" | grep -v '^ *#' | grep -v 'echo "' \
+           | grep -vx 'target=/Applications/FreeSnitch.app/Contents/Helpers/freesnitch'); then
     echo "a real system path survived the rewrite"; exit 1
   fi
 }
@@ -168,14 +174,17 @@ expect_status() {
   fi
 }
 
+COMMAND_TARGET=/Applications/FreeSnitch.app/Contents/Helpers/freesnitch
 anchor_untouched() { [[ "$(cat "$SYS/etc/pf.anchors/puresnitch")" == "pass out quick on en0 all" ]]; }
 
 for command in upgrade reinstall install; do
   setup "$command"
   touch "$SYS/sysext-present"
+  ln -s "$COMMAND_TARGET" "$SYS/usr/local/bin/freesnitch"
   expect_status 0 "brew $command skips the extension check" run_as_brew "$command" "$SYS/guard.sh"
   expect_status 0 "brew $command skips the teardown" run_as_brew "$command" "$SYS/teardown.sh"
-  if [[ ! -s "$SYS/calls" ]] && anchor_untouched && [[ -e "$SYS/support/Insights/day.json" ]]; then
+  if [[ ! -s "$SYS/calls" ]] && anchor_untouched && [[ -e "$SYS/support/Insights/day.json" ]] \
+     && [[ -L "$SYS/usr/local/bin/freesnitch" ]]; then
     pass "brew $command touches nothing"
   else
     fail "brew $command touches nothing"; cat "$SYS/calls"
@@ -264,6 +273,35 @@ else
   fail "the anchor file is kept and holds no rules"
 fi
 [[ ! -e "$SYS/support/Insights" ]] && pass "Insights is removed" || fail "Insights is removed"
+
+# The freesnitch command link that Settings > Command Line makes.
+setup command-link
+ln -s "$COMMAND_TARGET" "$SYS/usr/local/bin/freesnitch"
+expect_status 0 "uninstall with FreeSnitch's command link succeeds" run_as_brew uninstall "$SYS/teardown.sh"
+[[ ! -L "$SYS/usr/local/bin/freesnitch" ]] && pass "FreeSnitch's command link is removed" || fail "FreeSnitch's command link is removed"
+
+setup command-link-elsewhere
+ln -s /opt/somewhere/freesnitch "$SYS/usr/local/bin/freesnitch"
+expect_status 0 "uninstall with someone else's freesnitch link succeeds" run_as_brew uninstall "$SYS/teardown.sh"
+[[ "$(readlink "$SYS/usr/local/bin/freesnitch")" == /opt/somewhere/freesnitch ]] \
+  && pass "a link that points elsewhere is left alone" || fail "a link that points elsewhere is left alone"
+
+setup command-file
+echo "mine" > "$SYS/usr/local/bin/freesnitch"
+expect_status 0 "uninstall with a plain file named freesnitch succeeds" run_as_brew uninstall "$SYS/teardown.sh"
+[[ "$(cat "$SYS/usr/local/bin/freesnitch")" == mine ]] && pass "a plain file there is left alone" || fail "a plain file there is left alone"
+
+setup command-link-unknown
+ln -s "$COMMAND_TARGET" "$SYS/usr/local/bin/freesnitch"
+expect_status 1 "the teardown refuses when the brew command is unknown, also with the command link there" /bin/sh "$SYS/teardown.sh"
+[[ -L "$SYS/usr/local/bin/freesnitch" ]] && pass "the command link stays when the brew command is unknown" \
+  || fail "the command link stays when the brew command is unknown"
+
+if ruby -e 'exit(File.read(ARGV[0]).include?(%q(binary "#{appdir}/FreeSnitch.app/Contents/Helpers/freesnitch")) ? 0 : 1)' "$CASK"; then
+  pass "the cask links the freesnitch command into Homebrew's bin"
+else
+  fail "the cask links the freesnitch command into Homebrew's bin"
+fi
 
 setup helper-stuck
 touch "$SYS/helper-stuck"

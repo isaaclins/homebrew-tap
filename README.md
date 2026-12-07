@@ -10,6 +10,8 @@ brew install --cask isaaclins/tap/freesnitch
 
 Then open FreeSnitch and approve the two prompts it shows on first launch (the network extension and the background helper).
 
+The cask also puts the `freesnitch` command on your `PATH` (linked into Homebrew's `bin`), so you don't need Settings > Command Line in the app.
+
 ### Updates
 
 FreeSnitch updates itself, so a plain `brew upgrade` leaves it alone, like every other self-updating app. `brew upgrade --greedy` moves the Homebrew copy to the newest release too. An upgrade replaces the app in place and keeps the firewall running; Homebrew quits FreeSnitch for the swap and opens it again afterwards. Homebrew asks for your password once during it, because the cask's uninstall step needs administrator rights on a real uninstall and Homebrew can't tell the two apart before it asks.
@@ -31,7 +33,7 @@ brew uninstall --cask freesnitch          # keeps your rules for a later reinsta
 brew uninstall --cask --zap freesnitch    # also deletes your rules and settings
 ```
 
-The uninstall stops FreeSnitch's helper and empties its `pf` anchor, the same way FreeSnitch's own uninstaller does. It never turns `pf` off and never edits `/etc/pf.conf`, so your Mac's network keeps working afterwards.
+The uninstall stops FreeSnitch's helper and empties its `pf` anchor, the same way FreeSnitch's own uninstaller does. It also removes `/usr/local/bin/freesnitch` if the app made that link, and leaves anything else at that path alone. It never turns `pf` off and never edits `/etc/pf.conf`, so your Mac's network keeps working afterwards.
 
 ## How the cask is kept current
 
