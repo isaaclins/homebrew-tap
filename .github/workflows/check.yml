@@ -17,6 +17,11 @@ jobs:
         run: bash tests/freesnitch_uninstall_test.sh
 
       - name: brew style and audit
+        # `brew audit --online` calls the GitHub API. Without a token the
+        # runner shares a 60-requests-an-hour limit with every other job on
+        # its address and the audit fails on "API rate limit exceeded".
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           brew tap isaaclins/tap "$GITHUB_WORKSPACE"
           if brew commands | grep -qx trust; then brew trust isaaclins/tap; fi
