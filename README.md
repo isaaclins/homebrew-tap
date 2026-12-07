@@ -33,7 +33,7 @@ brew uninstall --cask freesnitch          # keeps your rules for a later reinsta
 brew uninstall --cask --zap freesnitch    # also deletes your rules and settings
 ```
 
-The uninstall stops FreeSnitch's helper and empties its `pf` anchor, the same way FreeSnitch's own uninstaller does. It also removes `/usr/local/bin/freesnitch` if the app made that link, and leaves anything else at that path alone. It never turns `pf` off and never edits `/etc/pf.conf`, so your Mac's network keeps working afterwards.
+The uninstall stops FreeSnitch's helper and empties its `pf` anchor, the same way FreeSnitch's own uninstaller does. It also removes the `/usr/local/bin/freesnitch` link that Settings > Command Line makes, but only while it still points into FreeSnitch; anything else there is left alone. Like with every cask that adds a command, Homebrew removes its own `freesnitch` link in its `bin` (on Intel Macs that is `/usr/local/bin/freesnitch`), whatever it points to by then. It never turns `pf` off and never edits `/etc/pf.conf`, so your Mac's network keeps working afterwards.
 
 ## How the cask is kept current
 
