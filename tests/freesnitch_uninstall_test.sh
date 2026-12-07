@@ -10,7 +10,8 @@
 #   - `brew uninstall` quits a running FreeSnitch, then asks FreeSnitch to
 #     remove a still active network extension and goes on once it is gone; it refuses with one short line
 #     when that did not work, when the app is too old to be asked, and when the
-#     listing itself fails; an extension macOS already stopped ("terminated
+#     listing itself fails, and prints the reason FreeSnitch got from macOS
+#     in one line when it wrote one (#396); an extension macOS already stopped ("terminated
 #     waiting to uninstall on reboot") does not hold it up,
 #   - `brew uninstall` stops the helper, empties the anchor file without
 #     deleting it, flushes the anchor and removes Insights,
@@ -37,12 +38,14 @@ pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 
 # Pull the two heredocs out of the cask, in order: early_script, then script.
+# Ruby reads them, as Homebrew does, so backslash escapes in the cask reach the
+# scripts the way they really run. #{appdir} stays as text for the rewrite below.
 extract() {
-  awk -v want="$1" '
-    /<<~SH,$/ { n++; inside = (n == want); next }
-    inside && /^ *SH$/ { inside = 0; next }
-    inside { print }
-  ' "$CASK" | sed -E 's/^ {16}//'
+  ruby -e '
+    blocks = File.read(ARGV[0]).scan(/<<~SH,\n(.*?)^ *SH$/m)
+    appdir = "\#{appdir}"
+    print eval("<<~SH\n" + blocks[ARGV[1].to_i - 1][0] + "SH\n", binding)
+  ' "$CASK" "$1"
 }
 
 GUARD_SRC="$TMP/guard.sh"
@@ -101,6 +104,16 @@ echo "open \$*" >> "$SYS/calls"
 # The removal only counts when no other FreeSnitch was still running.
 [ -f "$SYS/app-running" ] && { echo "open while running" >> "$SYS/calls"; exit 0; }
 if [ -f "$SYS/app-removes" ]; then rm -f "$SYS/sysext-present"; touch "$SYS/sysext-stopped"; fi
+# A FreeSnitch that could not remove it writes macOS's reason into the file
+# after --removal-report, as the app does (#396).
+report=
+while [ "\$#" -gt 0 ]; do
+  [ "\$1" = --removal-report ] && { report="\$2"; echo "\$2" > "$SYS/report-path"; }
+  shift
+done
+if [ -f "$SYS/app-reason" ] && [ -n "\$report" ]; then cat "$SYS/app-reason" > "\$report"; fi
+# The uninstall is interrupted while it waits for FreeSnitch.
+if [ -f "$SYS/interrupted" ]; then kill -"\$(cat "$SYS/interrupted")" "\$PPID"; exit 0; fi
 exit 0
 EOF
   cat > "$SYS/bin/launchctl" <<EOF
@@ -215,6 +228,41 @@ touch "$SYS/sysext-present" "$SYS/app-new"
 expect_status 1 "uninstall refuses when FreeSnitch could not remove the extension" run_as_brew uninstall "$SYS/guard.sh"
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the refusal says what to do" || fail "the refusal says what to do"
 grep -q "systemextensionsctl\|replacing\|esac" "$SYS/out" && fail "the refusal prints script text" || pass "the refusal prints no script text"
+grep -q "could not remove its network filter:" "$SYS/out" && fail "an empty reason is printed" || pass "no reason line when FreeSnitch gave none"
+[[ -s "$SYS/report-path" && ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed" || fail "the reason file is removed"
+
+# The reason FreeSnitch got from macOS reaches the terminal in one line (#396).
+setup app-reason
+touch "$SYS/sysext-present" "$SYS/app-new"
+printf 'The operation couldn\xe2\x80\x99t be completed. (OSSystemExtensionErrorDomain error 4.)\n\033[31mx\n' > "$SYS/app-reason"
+expect_status 1 "uninstall refuses when FreeSnitch reports why it could not" run_as_brew uninstall "$SYS/guard.sh"
+line=$(grep "could not remove its network filter:" "$SYS/out" || true)
+[[ "$line" == "FreeSnitch could not remove its network filter: The operation couldn’t be completed. (OSSystemExtensionErrorDomain error 4.)[31mx" ]] \
+  && pass "macOS's reason is printed in one line without control characters" || { fail "macOS's reason is printed in one line without control characters"; cat "$SYS/out"; }
+grep -q "Settings > Uninstall" "$SYS/out" && pass "the reason comes with what to do" || fail "the reason comes with what to do"
+grep -q "systemextensionsctl\|replacing\|esac\|report=" "$SYS/out" && fail "the reason line prints script text" || pass "the reason line prints no script text"
+[[ ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed after it was read" || fail "the reason file is removed after it was read"
+
+# Interrupted while it waits for FreeSnitch: the reason file does not stay behind.
+for signal in INT TERM HUP; do
+  setup "interrupted-$signal"
+  touch "$SYS/sysext-present" "$SYS/app-new"
+  echo "$signal" > "$SYS/interrupted"
+  expect_status 1 "an uninstall interrupted with $signal stops" run_as_brew uninstall "$SYS/guard.sh"
+  [[ -s "$SYS/report-path" && ! -e "$(cat "$SYS/report-path")" ]] \
+    && pass "the reason file is removed after $signal" || fail "the reason file is removed after $signal"
+done
+
+# A literal backslash sequence in the reason stays text: it must not turn
+# into a line break or an escape character when it is printed.
+setup app-reason-backslash
+touch "$SYS/sysext-present" "$SYS/app-new"
+printf '%s\n' 'first\nsecond \033[31mred \c tail' > "$SYS/app-reason"
+expect_status 1 "uninstall refuses when the reason holds backslashes" run_as_brew uninstall "$SYS/guard.sh"
+line=$(grep "could not remove its network filter:" "$SYS/out" || true)
+[[ "$line" == 'FreeSnitch could not remove its network filter: first\nsecond \033[31mred \c tail' ]] \
+  && pass "backslashes in the reason are printed as they are, in one line" || { fail "backslashes in the reason are printed as they are, in one line"; cat -v "$SYS/out"; }
+grep -q "^second" "$SYS/out" && fail "the reason was split into two lines" || pass "the reason is not split"
 
 setup app-too-old
 touch "$SYS/sysext-present"
