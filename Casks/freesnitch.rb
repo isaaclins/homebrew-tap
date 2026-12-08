@@ -16,6 +16,9 @@ cask "freesnitch" do
   depends_on macos: :ventura
 
   app "FreeSnitch.app"
+  # The freesnitch command ships inside the app. FreeSnitch counts a link from
+  # Homebrew's bin into the app as already set up.
+  binary "#{appdir}/FreeSnitch.app/Contents/Helpers/freesnitch"
 
   # Both scripts mirror Scripts/uninstall_freesnitch.sh in the FreeSnitch repository.
   # Their text goes to /bin/sh on standard input: when a script fails, Homebrew
@@ -220,6 +223,19 @@ cask "freesnitch" do
                 insights="/Library/Application Support/FreeSnitch/Insights"
                 if [ -d "$insights" ] && [ ! -L "$insights" ]; then
                   /bin/rm -rf -- "$insights"
+                fi
+
+                # The link FreeSnitch makes from Settings > Command Line.
+                # Homebrew removes its own link; this one goes only when it
+                # still points into FreeSnitch, the same check as FreeSnitch's
+                # own uninstaller. Anything else at that path is left alone.
+                link=/usr/local/bin/freesnitch
+                target=/Applications/FreeSnitch.app/Contents/Helpers/freesnitch
+                if [ -L "$link" ] && [ "$(/usr/bin/readlink "$link")" = "$target" ]; then
+                  if ! /bin/rm -f -- "$link"; then
+                    echo "Could not remove $link. Run 'sudo rm $link', then run this command again." >&2
+                    exit 1
+                  fi
                 fi
               SH
               # Homebrew's own sudo, which prompts in the terminal. A sudo
