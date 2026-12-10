@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Uninstall steps against a fake system
-        run: bash tests/freesnitch_uninstall_test.sh
+        run: bash tests/freefirewall_uninstall_test.sh
 
       - name: brew style and audit
         # `brew audit --online` calls the GitHub API. Without a token the
@@ -25,5 +25,5 @@ jobs:
         run: |
           brew tap isaaclins/tap "$GITHUB_WORKSPACE"
           if brew commands | grep -qx trust; then brew trust isaaclins/tap; fi
-          brew style --cask isaaclins/tap/freesnitch
-          brew audit --cask --online isaaclins/tap/freesnitch
+          brew style --cask isaaclins/tap/freefirewall
+          brew audit --cask --online isaaclins/tap/freefirewall

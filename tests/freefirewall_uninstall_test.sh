@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises the two uninstall scripts in Casks/freesnitch.rb without touching
+# Exercises the two uninstall scripts in Casks/freefirewall.rb without touching
 # the real system. Every system path the scripts use (systemextensionsctl,
 # launchctl, pfctl, the pf anchor, the Insights folder) is rewritten to a fake
 # inside a throwaway folder, so nothing outside that folder can change.
@@ -7,10 +7,10 @@
 # It checks that:
 #   - `brew upgrade`, `brew reinstall` and `brew install` skip both scripts,
 #     also with a global flag before the command (`brew --debug upgrade`),
-#   - `brew uninstall` quits a running FreeSnitch, then asks FreeSnitch to
+#   - `brew uninstall` quits a running FreeFirewall, then asks FreeFirewall to
 #     remove a still active network extension and goes on once it is gone; it refuses with one short line
 #     when that did not work, when the app is too old to be asked, and when the
-#     listing itself fails, and prints the reason FreeSnitch got from macOS
+#     listing itself fails, and prints the reason FreeFirewall got from macOS
 #     in one line when it wrote one (#396); an extension macOS already stopped ("terminated
 #     waiting to uninstall on reboot") does not hold it up,
 #   - `brew uninstall` stops the helper, empties the anchor file without
@@ -29,7 +29,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CASK="$ROOT/Casks/freesnitch.rb"
+CASK="$ROOT/Casks/freefirewall.rb"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/freesnitch-cask-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -68,15 +68,15 @@ setup() {
 echo "systemextensionsctl \$*" >> "$SYS/calls"
 [ -f "$SYS/sysext-fails" ] && exit 1
 echo "1 extension(s)"
-[ -f "$SYS/sysext-present" ] && echo "*	*	BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeSnitch	[activated enabled]"
-[ -f "$SYS/sysext-validating" ] && echo "*	*	BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeSnitch	[validating by category]"
-[ -f "$SYS/sysext-disabled" ] && echo "		BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeSnitch	[activated disabled]"
-[ -f "$SYS/sysext-stopped" ] && echo "		BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeSnitch	[terminated waiting to uninstall on reboot]"
+[ -f "$SYS/sysext-present" ] && echo "*	*	BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeFirewall	[activated enabled]"
+[ -f "$SYS/sysext-validating" ] && echo "*	*	BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeFirewall	[validating by category]"
+[ -f "$SYS/sysext-disabled" ] && echo "		BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeFirewall	[activated disabled]"
+[ -f "$SYS/sysext-stopped" ] && echo "		BHAF4L4726	io.isaaclins.freesnitch.netext (1.1.0/34)	FreeFirewall	[terminated waiting to uninstall on reboot]"
 exit 0
 EOF
   # The app answers --remove-network-extension only from 1.2.0 on.
-  mkdir -p "$SYS/Applications/FreeSnitch.app/Contents"
-  echo "plist" > "$SYS/Applications/FreeSnitch.app/Contents/Info.plist"
+  mkdir -p "$SYS/Applications/FreeFirewall.app/Contents"
+  echo "plist" > "$SYS/Applications/FreeFirewall.app/Contents/Info.plist"
   cat > "$SYS/bin/PlistBuddy" <<EOF
 #!/bin/sh
 echo "PlistBuddy \$*" >> "$SYS/calls"
@@ -101,10 +101,10 @@ EOF
   cat > "$SYS/bin/open" <<EOF
 #!/bin/sh
 echo "open \$*" >> "$SYS/calls"
-# The removal only counts when no other FreeSnitch was still running.
+# The removal only counts when no other FreeFirewall was still running.
 [ -f "$SYS/app-running" ] && { echo "open while running" >> "$SYS/calls"; exit 0; }
 if [ -f "$SYS/app-removes" ]; then rm -f "$SYS/sysext-present"; touch "$SYS/sysext-stopped"; fi
-# A FreeSnitch that could not remove it writes macOS's reason into the file
+# A FreeFirewall that could not remove it writes macOS's reason into the file
 # after --removal-report, as the app does (#396).
 report=
 while [ "\$#" -gt 0 ]; do
@@ -112,7 +112,7 @@ while [ "\$#" -gt 0 ]; do
   shift
 done
 if [ -f "$SYS/app-reason" ] && [ -n "\$report" ]; then cat "$SYS/app-reason" > "\$report"; fi
-# The uninstall is interrupted while it waits for FreeSnitch.
+# The uninstall is interrupted while it waits for FreeFirewall.
 if [ -f "$SYS/interrupted" ]; then kill -"\$(cat "$SYS/interrupted")" "\$PPID"; exit 0; fi
 exit 0
 EOF
@@ -120,7 +120,8 @@ EOF
 #!/bin/sh
 echo "launchctl \$*" >> "$SYS/calls"
 if [ "\$1" = print ]; then
-  [ -f "$SYS/helper-stuck" ] && echo "program = /Applications/FreeSnitch.app/Contents/MacOS/FreeSnitchHelper"
+  [ -f "$SYS/helper-stuck" ] && echo "program = /Applications/FreeFirewall.app/Contents/MacOS/FreeSnitchHelper"
+  [ -f "$SYS/helper-stuck-old-name" ] && echo "program = /Applications/FreeSnitch.app/Contents/MacOS/FreeSnitchHelper"
 fi
 exit 0
 EOF
@@ -146,7 +147,7 @@ EOF
       -e "s#/Library/Application Support/FreeSnitch/Insights#$SYS/support/Insights#g" \
       "$TEARDOWN_SRC" > "$SYS/teardown.sh"
   # The fakes must be the only thing the scripts can reach.
-  if grep -Eq '(^|[^A-Za-z/])/(etc/pf|sbin/pfctl|bin/launchctl|usr/bin/systemextensionsctl|usr/bin/open|usr/bin/pkill|usr/bin/pgrep|bin/sleep|usr/libexec|Library/Application|Applications/FreeSnitch)' \
+  if grep -Eq '(^|[^A-Za-z/])/(etc/pf|sbin/pfctl|bin/launchctl|usr/bin/systemextensionsctl|usr/bin/open|usr/bin/pkill|usr/bin/pgrep|bin/sleep|usr/libexec|Library/Application|Applications/FreeFirewall|Applications/FreeSnitch)' \
        <(sed -e "s#$SYS#FAKE#g" "$SYS/teardown.sh" "$SYS/guard.sh" | grep -v '^ *#' | grep -v 'echo "'); then
     echo "a real system path survived the rewrite"; exit 1
   fi
@@ -167,7 +168,7 @@ run_as_brew() {
   printf '#!/bin/sh\n"$@"\nexit $?\n' > "$TMP/ruby-bin/sudo-layer"
   chmod +x "$TMP/ruby-bin/sudo-layer"
   printf '#!/bin/sh\n"%s" /bin/sh -s < "$SCRIPT"\nexit $?\n' "$TMP/ruby-bin/sudo-layer" > "$fake_brew"
-  SCRIPT="$script" COLUMNS= "$TMP/ruby-bin/ruby" "$fake_brew" "${@:1:$#-1}" --cask freesnitch
+  SCRIPT="$script" COLUMNS= "$TMP/ruby-bin/ruby" "$fake_brew" "${@:1:$#-1}" --cask freefirewall
 }
 
 expect_status() {
@@ -202,48 +203,58 @@ expect_status 1 "brew --verbose uninstall still counts as an uninstall" run_as_b
 
 setup sysext-present
 touch "$SYS/sysext-present" "$SYS/app-new" "$SYS/app-removes"
-expect_status 0 "uninstall has FreeSnitch remove an active extension, then goes on" run_as_brew uninstall "$SYS/guard.sh"
-grep -q "^open -n -W $SYS/Applications/FreeSnitch.app --args --remove-network-extension" "$SYS/calls" \
-  && pass "FreeSnitch is asked to remove its extension" || fail "FreeSnitch is asked to remove its extension"
+expect_status 0 "uninstall has FreeFirewall remove an active extension, then goes on" run_as_brew uninstall "$SYS/guard.sh"
+grep -q "^open -n -W $SYS/Applications/FreeFirewall.app --args --remove-network-extension" "$SYS/calls" \
+  && pass "FreeFirewall is asked to remove its extension" || fail "FreeFirewall is asked to remove its extension"
 
-# A running FreeSnitch quits before the removal is asked for, so it cannot
+# A copy updated in place by its own updater is still called FreeSnitch.app
+# (the app renamed it only outside Homebrew): that one is asked.
+setup old-name
+mv "$SYS/Applications/FreeFirewall.app" "$SYS/Applications/FreeSnitch.app"
+touch "$SYS/sysext-present" "$SYS/app-new" "$SYS/app-removes"
+expect_status 0 "uninstall has a copy still called FreeSnitch.app remove its extension" run_as_brew uninstall "$SYS/guard.sh"
+grep -q "^open -n -W $SYS/Applications/FreeSnitch.app --args --remove-network-extension" "$SYS/calls" \
+  && pass "the copy under the old name is asked to remove its extension" || fail "the copy under the old name is asked to remove its extension"
+
+# A running FreeFirewall quits before the removal is asked for, so it cannot
 # undo it (#397).
 setup app-running
 touch "$SYS/sysext-present" "$SYS/app-new" "$SYS/app-removes" "$SYS/app-running"
-expect_status 0 "a running FreeSnitch is quit before the removal is asked for" run_as_brew uninstall "$SYS/guard.sh"
-if grep -q "^pkill -x FreeSnitch" "$SYS/calls" && ! grep -q "open while running" "$SYS/calls" \
-   && [[ "$(grep -n '^pkill' "$SYS/calls" | cut -d: -f1)" -lt "$(grep -n '^open' "$SYS/calls" | cut -d: -f1)" ]]; then
-  pass "the running copy is gone before the second one starts"
+expect_status 0 "a running FreeFirewall is quit before the removal is asked for" run_as_brew uninstall "$SYS/guard.sh"
+if grep -q "^pkill -x FreeFirewall" "$SYS/calls" && grep -q "^pkill -x FreeSnitch" "$SYS/calls" \
+   && ! grep -q "open while running" "$SYS/calls" \
+   && [[ "$(grep -n '^pkill' "$SYS/calls" | tail -1 | cut -d: -f1)" -lt "$(grep -n '^open' "$SYS/calls" | cut -d: -f1)" ]]; then
+  pass "the running copy, under either name, is gone before the second one starts"
 else
-  fail "the running copy is gone before the second one starts"; cat "$SYS/calls"
+  fail "the running copy, under either name, is gone before the second one starts"; cat "$SYS/calls"
 fi
 
 setup app-hangs
 touch "$SYS/sysext-present" "$SYS/app-new" "$SYS/app-removes" "$SYS/app-running" "$SYS/app-hangs"
-expect_status 1 "uninstall refuses when the running FreeSnitch does not quit" run_as_brew uninstall "$SYS/guard.sh"
-grep -q "^open" "$SYS/calls" && fail "removal was asked for with FreeSnitch still running" || pass "no removal is asked for while it still runs"
+expect_status 1 "uninstall refuses when the running FreeFirewall does not quit" run_as_brew uninstall "$SYS/guard.sh"
+grep -q "^open" "$SYS/calls" && fail "removal was asked for with FreeFirewall still running" || pass "no removal is asked for while it still runs"
 
 setup app-could-not
 touch "$SYS/sysext-present" "$SYS/app-new"
-expect_status 1 "uninstall refuses when FreeSnitch could not remove the extension" run_as_brew uninstall "$SYS/guard.sh"
+expect_status 1 "uninstall refuses when FreeFirewall could not remove the extension" run_as_brew uninstall "$SYS/guard.sh"
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the refusal says what to do" || fail "the refusal says what to do"
 grep -q "systemextensionsctl\|replacing\|esac" "$SYS/out" && fail "the refusal prints script text" || pass "the refusal prints no script text"
-grep -q "could not remove its network filter:" "$SYS/out" && fail "an empty reason is printed" || pass "no reason line when FreeSnitch gave none"
+grep -q "could not remove its network filter:" "$SYS/out" && fail "an empty reason is printed" || pass "no reason line when FreeFirewall gave none"
 [[ -s "$SYS/report-path" && ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed" || fail "the reason file is removed"
 
-# The reason FreeSnitch got from macOS reaches the terminal in one line (#396).
+# The reason FreeFirewall got from macOS reaches the terminal in one line (#396).
 setup app-reason
 touch "$SYS/sysext-present" "$SYS/app-new"
 printf 'The operation couldn\xe2\x80\x99t be completed. (OSSystemExtensionErrorDomain error 4.)\n\033[31mx\n' > "$SYS/app-reason"
-expect_status 1 "uninstall refuses when FreeSnitch reports why it could not" run_as_brew uninstall "$SYS/guard.sh"
+expect_status 1 "uninstall refuses when FreeFirewall reports why it could not" run_as_brew uninstall "$SYS/guard.sh"
 line=$(grep "could not remove its network filter:" "$SYS/out" || true)
-[[ "$line" == "FreeSnitch could not remove its network filter: The operation couldn’t be completed. (OSSystemExtensionErrorDomain error 4.)[31mx" ]] \
+[[ "$line" == "FreeFirewall could not remove its network filter: The operation couldn’t be completed. (OSSystemExtensionErrorDomain error 4.)[31mx" ]] \
   && pass "macOS's reason is printed in one line without control characters" || { fail "macOS's reason is printed in one line without control characters"; cat "$SYS/out"; }
 grep -q "Settings > Uninstall" "$SYS/out" && pass "the reason comes with what to do" || fail "the reason comes with what to do"
 grep -q "systemextensionsctl\|replacing\|esac\|report=" "$SYS/out" && fail "the reason line prints script text" || pass "the reason line prints no script text"
 [[ ! -e "$(cat "$SYS/report-path")" ]] && pass "the reason file is removed after it was read" || fail "the reason file is removed after it was read"
 
-# Interrupted while it waits for FreeSnitch: the reason file does not stay behind.
+# Interrupted while it waits for FreeFirewall: the reason file does not stay behind.
 for signal in INT TERM HUP; do
   setup "interrupted-$signal"
   touch "$SYS/sysext-present" "$SYS/app-new"
@@ -260,14 +271,14 @@ touch "$SYS/sysext-present" "$SYS/app-new"
 printf '%s\n' 'first\nsecond \033[31mred \c tail' > "$SYS/app-reason"
 expect_status 1 "uninstall refuses when the reason holds backslashes" run_as_brew uninstall "$SYS/guard.sh"
 line=$(grep "could not remove its network filter:" "$SYS/out" || true)
-[[ "$line" == 'FreeSnitch could not remove its network filter: first\nsecond \033[31mred \c tail' ]] \
+[[ "$line" == 'FreeFirewall could not remove its network filter: first\nsecond \033[31mred \c tail' ]] \
   && pass "backslashes in the reason are printed as they are, in one line" || { fail "backslashes in the reason are printed as they are, in one line"; cat -v "$SYS/out"; }
 grep -q "^second" "$SYS/out" && fail "the reason was split into two lines" || pass "the reason is not split"
 
 setup app-too-old
 touch "$SYS/sysext-present"
-expect_status 1 "uninstall refuses for a FreeSnitch that cannot be asked" run_as_brew uninstall "$SYS/guard.sh"
-grep -q "^open" "$SYS/calls" && fail "an older FreeSnitch was started" || pass "an older FreeSnitch is not started"
+expect_status 1 "uninstall refuses for a FreeFirewall that cannot be asked" run_as_brew uninstall "$SYS/guard.sh"
+grep -q "^open" "$SYS/calls" && fail "an older FreeFirewall was started" || pass "an older FreeFirewall is not started"
 
 setup sysext-validating
 touch "$SYS/sysext-validating"
@@ -280,7 +291,7 @@ expect_status 0 "a disabled extension does not hold the uninstall up, as in the 
 setup sysext-stopped
 touch "$SYS/sysext-stopped" "$SYS/app-new"
 expect_status 0 "an extension macOS already stopped does not hold the uninstall up" run_as_brew uninstall "$SYS/guard.sh"
-grep -q "^open" "$SYS/calls" && fail "FreeSnitch was started for a stopped extension" || pass "FreeSnitch is not started for a stopped extension"
+grep -q "^open" "$SYS/calls" && fail "FreeFirewall was started for a stopped extension" || pass "FreeFirewall is not started for a stopped extension"
 
 setup sysext-fails
 touch "$SYS/sysext-fails"
@@ -317,6 +328,11 @@ setup helper-stuck
 touch "$SYS/helper-stuck"
 expect_status 1 "uninstall refuses while the helper still runs from the bundle" run_as_brew uninstall "$SYS/teardown.sh"
 anchor_untouched && pass "nothing is flushed after that refusal" || fail "nothing is flushed after that refusal"
+
+setup helper-stuck-old-name
+touch "$SYS/helper-stuck-old-name"
+expect_status 1 "uninstall refuses while the helper still runs from FreeSnitch.app" run_as_brew uninstall "$SYS/teardown.sh"
+anchor_untouched && pass "nothing is flushed while it runs from the old name" || fail "nothing is flushed while it runs from the old name"
 
 setup anchor-symlink
 rm "$SYS/etc/pf.anchors/puresnitch"

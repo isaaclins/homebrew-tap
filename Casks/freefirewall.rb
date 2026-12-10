@@ -1,11 +1,11 @@
-cask "freesnitch" do
+cask "freefirewall" do
   version "1.5.0"
   sha256 "054001910b072e96c24fc28ec4b9ebcb3829919d77ada00e56d146018ba19e40"
 
-  url "https://github.com/isaaclins/freesnitch/releases/download/v#{version}/FreeSnitch-#{version}.dmg"
-  name "FreeSnitch"
+  url "https://github.com/isaaclins/freefirewall/releases/download/v#{version}/FreeFirewall-#{version}.dmg"
+  name "FreeFirewall"
   desc "Per-app network firewall"
-  homepage "https://github.com/isaaclins/freesnitch"
+  homepage "https://github.com/isaaclins/freefirewall"
 
   livecheck do
     url "https://isaaclins.com/freesnitch/appcast.xml"
@@ -15,14 +15,14 @@ cask "freesnitch" do
   auto_updates true
   depends_on macos: :ventura
 
-  app "FreeSnitch.app"
+  app "FreeFirewall.app"
 
-  # Both scripts mirror Scripts/uninstall_freesnitch.sh in the FreeSnitch repository.
+  # Both scripts mirror Scripts/uninstall_freefirewall.sh in the FreeFirewall repository.
   # Their text goes to /bin/sh on standard input: when a script fails, Homebrew
   # prints the command it ran, and that is then `/bin/sh -s`, not the script.
   #
   # Homebrew runs these uninstall steps on `brew upgrade` and `brew reinstall`
-  # too. Those replace the app in place, the way FreeSnitch's own updater does,
+  # too. Those replace the app in place, the way FreeFirewall's own updater does,
   # so the firewall keeps running and nothing is torn down (Homebrew still quits
   # the app for the swap and opens it again afterwards). Homebrew does not
   # tell an uninstall script which command it is part of, so each script reads
@@ -68,11 +68,11 @@ cask "freesnitch" do
                 how=$?
                 [ "$how" -eq 0 ] && exit 0
                 if [ "$how" -ne 1 ]; then
-                  echo "Could not tell whether Homebrew is upgrading or removing FreeSnitch, so nothing was changed." >&2
+                  echo "Could not tell whether Homebrew is upgrading or removing FreeFirewall, so nothing was changed." >&2
                   exit 1
                 fi
 
-                # Only FreeSnitch itself can remove its network extension:
+                # Only FreeFirewall itself can remove its network extension:
                 # systemextensionsctl refuses while System Integrity Protection
                 # is on, and removing the app leaves the extension behind. Once
                 # removed, macOS lists it as "terminated waiting to uninstall on
@@ -90,38 +90,43 @@ cask "freesnitch" do
                   extension_active
                   state=$?
                   if [ "$state" -eq 2 ]; then
-                    echo "Could not check FreeSnitch's network filter, so nothing was removed. Try again." >&2
+                    echo "Could not check FreeFirewall's network filter, so nothing was removed. Try again." >&2
                     exit 1
                   fi
                   [ "$state" -eq 1 ] && exit 0
                 }
                 check
 
-                # Ask FreeSnitch to remove it. It quits by itself when macOS
+                # Ask FreeFirewall to remove it. It quits by itself when macOS
                 # has answered. Builds before 1.2.0 cannot do this and would
                 # open as usual, so they are not started.
-                app="#{appdir}/FreeSnitch.app"
+                # Called FreeSnitch.app before the rename, and a copy that
+                # was updated in place by its own updater keeps that name.
+                app="#{appdir}/FreeFirewall.app"
+                [ -d "$app" ] || app="#{appdir}/FreeSnitch.app"
                 marker=FreeSnitchRemovesNetworkExtensionOnRequest
                 if /usr/libexec/PlistBuddy -c "Print :$marker" "$app/Contents/Info.plist" >/dev/null 2>&1; then
-                  # A FreeSnitch that is still running could have a rule save or
+                  # A FreeFirewall that is still running could have a rule save or
                   # an extension activation in flight and undo the removal, so
                   # it quits first. Homebrew's own quit step comes only after
-                  # this script. FreeSnitch fails open when it quits.
+                  # this script. FreeFirewall fails open when it quits.
+                  # Builds before the rename run as FreeSnitch.
+                  /usr/bin/pkill -x FreeFirewall >/dev/null 2>&1
                   /usr/bin/pkill -x FreeSnitch >/dev/null 2>&1
                   waited=0
-                  while /usr/bin/pgrep -x FreeSnitch >/dev/null 2>&1; do
+                  while /usr/bin/pgrep -x FreeFirewall >/dev/null 2>&1 || /usr/bin/pgrep -x FreeSnitch >/dev/null 2>&1; do
                     if [ "$waited" -ge 20 ]; then
-                      echo "FreeSnitch is still running. Quit it from its menu bar icon, then run this again." >&2
+                      echo "FreeFirewall is still running. Quit it from its menu bar icon, then run this again." >&2
                       exit 1
                     fi
                     /bin/sleep 0.5
                     waited=$((waited + 1))
                   done
-                  echo "Removing FreeSnitch's network filter. macOS may ask you to allow it."
-                  # `open -W` drops FreeSnitch's exit status and error output,
-                  # so FreeSnitch writes macOS's reason for a failed removal
+                  echo "Removing FreeFirewall's network filter. macOS may ask you to allow it."
+                  # `open -W` drops FreeFirewall's exit status and error output,
+                  # so FreeFirewall writes macOS's reason for a failed removal
                   # into this file (builds before this leave it empty).
-                  report=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/freesnitch-removal.XXXXXX" 2>/dev/null) || report=
+                  report=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/freefirewall-removal.XXXXXX" 2>/dev/null) || report=
                   # Also gone when the uninstall is interrupted while it waits.
                   trap '[ -n "$report" ] && /bin/rm -f "$report"' EXIT
                   trap 'exit 129' HUP
@@ -140,10 +145,10 @@ cask "freesnitch" do
                   if [ -n "$reason" ]; then
                     # printf, not echo: sh's echo would turn a backslash sequence
                     # in the reason back into a line break or an escape.
-                    printf '%s\\n' "FreeSnitch could not remove its network filter: $reason" >&2
+                    printf '%s\\n' "FreeFirewall could not remove its network filter: $reason" >&2
                   fi
                 fi
-                echo "FreeSnitch's network filter is still on. Open FreeSnitch, choose Settings > Uninstall, then run this again." >&2
+                echo "FreeFirewall's network filter is still on. Open FreeFirewall, choose Settings > Uninstall, then run this again." >&2
                 exit 1
               SH
             },
@@ -187,7 +192,7 @@ cask "freesnitch" do
                 how=$?
                 [ "$how" -eq 0 ] && exit 0
                 if [ "$how" -ne 1 ]; then
-                  echo "Could not tell whether Homebrew is upgrading or removing FreeSnitch, so nothing was changed." >&2
+                  echo "Could not tell whether Homebrew is upgrading or removing FreeFirewall, so nothing was changed." >&2
                   exit 1
                 fi
 
@@ -195,12 +200,12 @@ cask "freesnitch" do
                 # bundle, so the bundle must not be removed underneath it.
                 helper=system/io.isaaclins.freesnitch.helper
                 /bin/launchctl bootout "$helper" >/dev/null 2>&1 || true
-                if /bin/launchctl print "$helper" 2>/dev/null | /usr/bin/grep -q "/FreeSnitch.app/"; then
-                  echo "FreeSnitch's helper is still running. Switch FreeSnitch off in System Settings > General > Login Items & Extensions, then run this command again." >&2
+                if /bin/launchctl print "$helper" 2>/dev/null | /usr/bin/grep -q -e "/FreeFirewall.app/" -e "/FreeSnitch.app/"; then
+                  echo "FreeFirewall's helper is still running. Switch FreeFirewall off in System Settings > General > Login Items & Extensions, then run this command again." >&2
                   exit 1
                 fi
 
-                # Empty and flush FreeSnitch's pf anchor. The file stays, empty,
+                # Empty and flush FreeFirewall's pf anchor. The file stays, empty,
                 # because /etc/pf.conf still loads it at boot. pf.conf itself is
                 # never touched and pf is never turned off.
                 anchor=/etc/pf.anchors/puresnitch
@@ -209,11 +214,11 @@ cask "freesnitch" do
                   exit 1
                 fi
                 if [ -f "$anchor" ]; then
-                  echo "# FreeSnitch pf anchor - FreeSnitch was uninstalled, so it holds no rules." > "$anchor" || exit 1
+                  echo "# FreeFirewall pf anchor - FreeFirewall was uninstalled, so it holds no rules." > "$anchor" || exit 1
                 fi
                 if ! /sbin/pfctl -a puresnitch -F all >/dev/null 2>&1 ||
                    ! /sbin/pfctl -a puresnitch -f /dev/null >/dev/null 2>&1; then
-                  echo "Could not flush FreeSnitch's pf anchor. Run 'sudo pfctl -a puresnitch -F all', then run this command again." >&2
+                  echo "Could not flush FreeFirewall's pf anchor. Run 'sudo pfctl -a puresnitch -F all', then run this command again." >&2
                   exit 1
                 fi
 
@@ -240,8 +245,8 @@ cask "freesnitch" do
   ]
 
   caveats <<~EOS
-    `brew uninstall --cask freesnitch` asks FreeSnitch to remove its network
+    `brew uninstall --cask freefirewall` asks FreeFirewall to remove its network
     filter first; macOS may ask you to allow that. You can also uninstall from
-    the app: FreeSnitch > Settings > Uninstall.
+    the app: FreeFirewall > Settings > Uninstall.
   EOS
 end
