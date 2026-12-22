@@ -207,15 +207,6 @@ expect_status 0 "uninstall has FreeFirewall remove an active extension, then goe
 grep -q "^open -n -W $SYS/Applications/FreeFirewall.app --args --remove-network-extension" "$SYS/calls" \
   && pass "FreeFirewall is asked to remove its extension" || fail "FreeFirewall is asked to remove its extension"
 
-# A copy updated in place by its own updater is still called FreeSnitch.app
-# (the app renamed it only outside Homebrew): that one is asked.
-setup old-name
-mv "$SYS/Applications/FreeFirewall.app" "$SYS/Applications/FreeSnitch.app"
-touch "$SYS/sysext-present" "$SYS/app-new" "$SYS/app-removes"
-expect_status 0 "uninstall has a copy still called FreeSnitch.app remove its extension" run_as_brew uninstall "$SYS/guard.sh"
-grep -q "^open -n -W $SYS/Applications/FreeSnitch.app --args --remove-network-extension" "$SYS/calls" \
-  && pass "the copy under the old name is asked to remove its extension" || fail "the copy under the old name is asked to remove its extension"
-
 # A running FreeFirewall quits before the removal is asked for, so it cannot
 # undo it (#397).
 setup app-running

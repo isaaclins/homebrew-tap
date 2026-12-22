@@ -100,10 +100,7 @@ cask "freefirewall" do
                 # Ask FreeFirewall to remove it. It quits by itself when macOS
                 # has answered. Builds before 1.2.0 cannot do this and would
                 # open as usual, so they are not started.
-                # Called FreeSnitch.app before the rename, and a copy that
-                # was updated in place by its own updater keeps that name.
                 app="#{appdir}/FreeFirewall.app"
-                [ -d "$app" ] || app="#{appdir}/FreeSnitch.app"
                 marker=FreeSnitchRemovesNetworkExtensionOnRequest
                 if /usr/libexec/PlistBuddy -c "Print :$marker" "$app/Contents/Info.plist" >/dev/null 2>&1; then
                   # A FreeFirewall that is still running could have a rule save or

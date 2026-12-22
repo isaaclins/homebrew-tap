@@ -12,7 +12,16 @@ Then open FreeFirewall and approve the two prompts it shows on first launch (the
 
 ### Installed as `freesnitch`
 
-FreeFirewall used to be called FreeSnitch, and so did this cask. `brew update` moves an existing install to the new name by itself, with your rules and settings untouched. The app keeps the file name it was installed under until Homebrew next replaces it: `brew upgrade --greedy` (or `brew reinstall --cask freefirewall`) puts FreeFirewall.app in its place.
+FreeFirewall used to be called FreeSnitch, and so did this cask. Move over once with:
+
+```sh
+brew update
+brew reinstall --cask freefirewall
+```
+
+`brew update` moves the install to the new cask name, and the reinstall puts FreeFirewall.app in place of FreeSnitch.app. Your rules and settings stay. `brew upgrade --greedy` is not enough when the app has already updated itself: Homebrew then sees the newest version and leaves the old file name.
+
+If you want to uninstall, do the reinstall first too. Homebrew uninstalls with the steps it saved when you installed, and the ones saved under the old name don't know that the app now runs as FreeFirewall.
 
 ### Updates
 
