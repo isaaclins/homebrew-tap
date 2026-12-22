@@ -1,6 +1,6 @@
 cask "freefirewall" do
-  version "1.5.0"
-  sha256 "054001910b072e96c24fc28ec4b9ebcb3829919d77ada00e56d146018ba19e40"
+  version "1.6.0"
+  sha256 "f105c9f146cfedc2cd0eb1f1331a4f7dc0a52a16c52ca455e5d7e1f5edf191dc"
 
   url "https://github.com/isaaclins/freefirewall/releases/download/v#{version}/FreeFirewall-#{version}.dmg"
   name "FreeFirewall"
